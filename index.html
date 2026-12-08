@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>チャットパレット整形ツール</title>
+  <style>
+:root {
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", Meiryo, sans-serif;
+  color: #262626;
+  background: #f5f5f5;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1120px; margin: 0 auto; padding: 40px 24px 24px; }
+header { margin-bottom: 26px; }
+h1 { font-size: 25px; font-weight: 650; margin: 0 0 8px; }
+p { margin: 0; font-size: 13px; color: #666; line-height: 1.65; }
+.panels { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 20px; }
+section { background: #fff; border: 1px solid #dedede; border-radius: 8px; padding: 16px; min-width: 0; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+label { font-size: 14px; font-weight: 650; }
+textarea { display: block; width: 100%; height: 530px; min-height: 180px; resize: vertical; border: 1px solid #d5d5d5; border-radius: 5px; padding: 12px; font-family: Consolas, "BIZ UDGothic", Meiryo, monospace; font-size: 13px; line-height: 1.65; color: inherit; background: #fcfcfc; }
+textarea:focus, button:focus-visible { outline: 2px solid #888; outline-offset: 2px; }
+button { font: inherit; font-size: 13px; cursor: pointer; border-radius: 5px; border: 1px solid transparent; padding: 7px 13px; }
+.primary { display: block; width: 100%; margin-top: 12px; background: #333; color: #fff; padding: 10px; }
+.secondary { background: #fff; border-color: #d5d5d5; color: #333; }
+button:disabled { opacity: .45; cursor: default; }
+button:not(:disabled):hover { filter: brightness(.95); }
+#status { margin-top: 12px; min-height: 23px; white-space: pre-wrap; }
+.note { margin-top: 14px; }
+@media (max-width: 700px) {
+  main { padding: 24px 12px; }
+  h1 { font-size: 21px; }
+  .panels { grid-template-columns: 1fr; gap: 14px; }
+  textarea { height: 340px; }
+}
+
+</style>
+  
+  
+</head>
+<body>
+  <main>
+    <header>
+      <h1>チャットパレット整形ツール</h1>
+      <p>いあきゃらのチャットパレットを貼り付けて、技能ごとに整形します。</p>
+    </header>
+    <div class="panels">
+      <section>
+        <div class="section-head">
+          <label for="source">整形前</label>
+          <button type="button" class="secondary" id="clear">クリア</button>
+        </div>
+        <textarea id="source" spellcheck="false" placeholder="いあきゃらから出力したチャットパレットを貼り付け"></textarea>
+        <button type="button" id="convert" class="primary">整形する</button>
+      </section>
+      <section>
+        <div class="section-head">
+          <label for="result">整形後</label>
+          <button type="button" id="copy" class="secondary" disabled>コピー</button>
+        </div>
+        <textarea id="result" spellcheck="false" placeholder="整形結果がここに表示されます"></textarea>
+        <p id="status" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+    <p class="note">★：初期値の技能　｜　入力内容は外部へ送信されません。</p>
+  </main>
+<script>
+(function(root) {
+  "use strict";
+  const categories = [
+    {"回避": null, "こぶし（パンチ）":50,"キック":25,"組み付き":25,"頭突き":10,"投擲":25,"マーシャルアーツ":1,"拳銃":20,"サブマシンガン":15,"ショットガン":30,"マシンガン":15,"ライフル":25},
+    {"応急手当":30,"鍵開け":1,"隠す":15,"隠れる":10,"聞き耳":25,"忍び歩き":10,"写真術":10,"精神分析":1,"追跡":10,"登攀":40,"図書館":25,"目星":25},
+    {"運転":20,"機械修理":20,"重機械操作":1,"乗馬":5,"水泳":25,"製作":5,"操縦":1,"跳躍":25,"電気修理":10,"ナビゲート":10,"変装":1},
+    {"言いくるめ":5,"信用":15,"説得":15,"値切り":5,"母国語":null},
+    {"医学":5,"オカルト":5,"化学":1,"クトゥルフ神話":0,"芸術":5,"経理":10,"考古学":1,"コンピューター":1,"心理学":5,"人類学":1,"生物学":1,"地質学":1,"電子工学":1,"天文学":1,"博物学":10,"物理学":1,"法律":5,"薬学":1,"歴史":20}
+  ];
+  const normalized = s => s.normalize("NFKC").replace(/\s+/g, "");
+  const known = new Map();
+  categories.forEach((group, index) => Object.entries(group).forEach(([name, value]) => {
+    known.set(normalized(name), {name, value, index});
+  }));
+  const fixed = ["目星", "聞き耳", "図書館"];
+  const combatFixed = ["回避", "こぶし(パンチ)", "応急手当"];
+  const basic = ["アイデア", "幸運", "知識"];
+  const stats = ["STR", "CON", "POW", "DEX", "APP", "SIZ", "INT", "EDU"];
+  const sep = "--------------------";
+  const heading = name => sep + name + sep;
+  function classify(name) {
+    // Check exact names before specialization suffixes (e.g. こぶし（パンチ）).
+    return known.get(name) || known.get(name.replace(/\(.+\)$/, "")) || null;
+  }
+  function formatPalette(source) {
+    const skills = [], ability = new Map(), statValues = new Map(), damage = [], unknown = [];
+    const warnings = [];
+    for (const raw of source.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || /^-{4,}/.test(line)) continue;
+      const match = line.match(/^(.*?)\s*【(.+?)】\s*★?\s*$/);
+      if (!match) { unknown.push(line); continue; }
+      const [, expression, rawName] = match;
+      const name = normalized(rawName);
+      if (["正気度ロール", "SAN値チェック", "内容・期間", "不定リセット", "対抗ロール", "回復量", "ダメージ"].map(normalized).includes(name)) continue;
+      if (name === "ダメージ判定") {
+        damage.push(line);
+        continue;
+      }
+      const stat = name.match(/^(STR|CON|POW|DEX|APP|SIZ|INT|EDU)×5$/i);
+      if (stat) {
+        const number = normalized(expression).match(/^CCB<=(\d+)\*5$/i);
+        if (number) statValues.set(stat[1].toUpperCase(), Number(number[1]));
+        continue;
+      }
+      if (basic.includes(name)) {
+        ability.set(name, line.replace(/★\s*$/, ""));
+        continue;
+      }
+      const number = normalized(expression).match(/^CCB<=(\d+)$/i);
+      if (!number) { unknown.push(line); continue; }
+      skills.push({name, rawName, value:Number(number[1]), expression, info:classify(name)});
+    }
+    for (const skill of skills) {
+      let initial = skill.info?.value;
+      if (skill.info?.name === "回避") initial = statValues.has("DEX") ? statValues.get("DEX") * 2 : null;
+      if (skill.info?.name === "母国語") initial = statValues.has("EDU") ? statValues.get("EDU") * 5 : null;
+      skill.isInitial = typeof initial === "number" && skill.value === initial;
+      if (initial == null && skill.info) warnings.push(skill.rawName + "：初期値を判定できませんでした。");
+      skill.line = skill.expression.trim() + " 【" + skill.rawName + "】" + (skill.isInitial ? "★" : "");
+    }
+    const early = fixed.flatMap(name => skills.filter(s => s.name === name));
+    const rest = skills.filter(s => !fixed.includes(s.name));
+    const martialArts = rest.find(s => s.name === "マーシャルアーツ" && s.value > 1);
+    const grappleAcquired = rest.some(s => s.name === "組み付き" && s.value > 25);
+    const martialNames = ["こぶし(パンチ)", "組み付き", "キック", "マーシャルアーツ"];
+    const exactCombat = s => combatFixed.includes(s.name) ||
+      (martialArts && martialNames.includes(s.name)) ||
+      (s.info?.index === 0 && !s.isInitial);
+    const gained = rest.filter(s => !exactCombat(s) && !s.isInitial);
+    // Always show dodge, punch and first aid in the combat section, even at initial value.
+    const combat = [
+      ...rest.filter(s => s.name === "回避"),
+      ...rest.filter(s => s.name === "こぶし(パンチ)"),
+      ...rest.filter(s => exactCombat(s) && !combatFixed.includes(s.name)),
+      ...rest.filter(s => s.name === "応急手当")
+    ];
+    const initials = categories.map((_, index) => rest.filter(s => !exactCombat(s) && s.isInitial && s.info?.index === index));
+    const lines = [
+      heading("SAN"), "1d100<={SAN} 【SAN値チェック】", "1d10 【内容・期間】", ":SAN.max={SAN} 【不定リセット】",
+      heading("能力"), ...basic.filter(name=>ability.has(name)).map(name=>ability.get(name)),
+      ...stats.slice(0,5).map(stat => "CCB<={" + stat + "}*5 【" + stat + " × 5】"),
+      heading("取得技能"), ...early.map(s=>s.line)
+    ];
+    if (gained.length) lines.push(sep, ...gained.map(s=>s.line));
+    if (combat.length) lines.push(sep);
+    function ordinaryCombat(skill) {
+      lines.push(skill.line);
+      if (skill.name === "こぶし(パンチ)") lines.push("1d3 【ダメージ】");
+      if (skill.name === "応急手当") lines.push("1d3 【回復量】");
+    }
+    if (martialArts) {
+      lines.push("※マーシャルアーツを取得しているため、1R内で攻撃と受け流しが可能。");
+      const dodge = combat.find(s => s.name === "回避");
+      const punch = combat.find(s => s.name === "こぶし(パンチ)");
+      if (dodge) ordinaryCombat(dodge);
+      if (punch) lines.push("CCB<=" + punch.value + " 【こぶし受け流し】" + (punch.isInitial ? "★" : ""));
+      lines.push(sep);
+      const pairs = [["こぶし(パンチ)", "こぶし", 3], ["組み付き", "組み付き", 6], ["キック", "キック", 6]];
+      for (const [name, label, die] of pairs) {
+        const skill = combat.find(s => s.name === name);
+        if (!skill) continue;
+        lines.push("CBR(" + skill.value + "," + martialArts.value + ") 【" + label + "&MA】" + (skill.isInitial ? "★" : ""));
+        const damageExpression = damage.map(line => line.split("【")[0].trim()).find(expr => new RegExp("^1d" + die + "(?!\\d)", "i").test(expr));
+        if (damageExpression) lines.push(damageExpression + " 【" + label + "ダメージ】");
+        else warnings.push(label + "：対応するダメージ判定が見つかりませんでした。");
+      }
+      for (const skill of combat) {
+        if (skill.name !== "回避" && !martialNames.includes(skill.name)) ordinaryCombat(skill);
+      }
+    } else {
+      for (const skill of combat) ordinaryCombat(skill);
+    }
+    lines.push(heading("初期値"));
+    const nonempty = initials.filter(group=>group.length);
+    nonempty.forEach((group, index) => {
+      if (index) lines.push(sep);
+      lines.push(...group.map(s=>s.line));
+    });
+    lines.push(sep, ...damage, ...unknown, "resb(x-y) 【対抗ロール】");
+    if (grappleAcquired) lines.push(
+      "",
+      "【組み付きについて】",
+      "・組み付きに成功すると以下の行動を選択できる。",
+      "①STR対抗で行動不能にする。",
+      "②転倒させる。次の技能ロールが-20%される。",
+      "③ノックアウトする。神話生物には不可。",
+      "④窒息させる。対象はCONロール、失敗で1d6。次Rから対象はSTR対抗を試みる。",
+      "",
+      "・2R続けて組み付きに成功すると以下の行動を選択できる。",
+      "①対象の武器を取り上げる。",
+      "②肉体的に傷つける。1d6+db。次Rから対象はSTR対抗を試みる。"
+    );
+    if (unknown.length) warnings.push("分類できない行を末尾に残しました（" + unknown.length + "行）。");
+    if (!skills.length) warnings.push("技能判定が見つかりませんでした。");
+    return {text: lines.join("\n"), warnings};
+  }
+  if (typeof module !== "undefined" && module.exports) module.exports = {formatPalette, categories};
+  else root.formatPalette = formatPalette;
+})(typeof window === "undefined" ? globalThis : window);
+
+"use strict";
+const source = document.getElementById("source");
+const result = document.getElementById("result");
+const status = document.getElementById("status");
+const copy = document.getElementById("copy");
+function updateCopy() {
+  copy.disabled = !result.value.trim();
+}
+document.getElementById("convert").addEventListener("click", () => {
+  if (!source.value.trim()) {
+    status.textContent = "チャットパレットを貼り付けてください。";
+    source.focus();
+    return;
+  }
+  const formatted = window.formatPalette(source.value);
+  result.value = formatted.text;
+  status.textContent = "整形しました。" + (formatted.warnings.length ? "\n" + formatted.warnings.join("\n") : "");
+  updateCopy();
+});
+document.getElementById("clear").addEventListener("click", () => {
+  source.value = "";
+  result.value = "";
+  status.textContent = "";
+  updateCopy();
+  source.focus();
+});
+result.addEventListener("input", updateCopy);
+copy.addEventListener("click", async () => {
+  try {
+    if (!navigator.clipboard || !window.isSecureContext) throw new Error("fallback");
+    await navigator.clipboard.writeText(result.value);
+    status.textContent = "コピーしました。";
+  } catch {
+    result.focus();
+    result.select();
+    try {
+      status.textContent = document.execCommand("copy") ? "コピーしました。" : "選択したテキストをコピーしてください。";
+    } catch {
+      status.textContent = "選択したテキストをコピーしてください。";
+    }
+  }
+});
+
+</script>
+</body>
+</html>
