@@ -156,7 +156,16 @@ button:not(:disabled):hover { filter: brightness(.95); }
     if (gained.length) lines.push(sep, ...gained.map(s=>s.line));
     if (combat.length) lines.push(sep);
     function ordinaryCombat(skill) {
+      const medicine = skill.name === "応急手当" && !skill.isInitial
+        ? skills.find(s => s.name === "医学" && !s.isInitial)
+        : null;
+      if (medicine) {
+        lines.push("CBRB(" + skill.value + "," + medicine.value + ") 【応急＆医学】",
+          "1d3 【回復量】＠通常", "2d3+1 【回復量】＠医学成功");
+        return;
+      }
       lines.push(skill.line);
+      if (skill.name === "回避") lines.push("CCB<=" + skill.value + "-20 【回避】@2回目");
       if (skill.name === "こぶし(パンチ)") lines.push("1d3 【ダメージ】");
       if (skill.name === "応急手当") lines.push("1d3 【回復量】");
     }
