@@ -148,7 +148,7 @@ button:not(:disabled):hover { filter: brightness(.95); }
     ];
     const initials = categories.map((_, index) => rest.filter(s => !exactCombat(s) && s.isInitial && s.info?.index === index));
     const lines = [
-      ":HP-", ":SAN-", ":MP-", ":HP=max", ":SAN=max", ":MP=max", heading("SAN"), "1d100<={SAN} 【SAN値チェック】", "1d10 【内容・期間】", ":SAN.max={SAN} 【不定リセット】",
+      ":HP-", ":SAN-", ":MP-", "---------", ":HP=max", ":SAN=max", ":MP=max", heading("SAN"), "1d100<={SAN} 【SAN値チェック】", "1d10 【内容・期間】", ":SAN.max={SAN} 【不定リセット】",
       heading("能力"), ...basic.filter(name=>ability.has(name)).map(name=>ability.get(name)),
       ...stats.map(stat => "CCB<={" + stat + "}*5 【" + stat + " × 5】"),
       heading("取得技能"), ...early.map(s=>s.line)
@@ -171,7 +171,7 @@ button:not(:disabled):hover { filter: brightness(.95); }
       for (const [name, label, die] of pairs) {
         const skill = combat.find(s => s.name === name);
         if (!skill) continue;
-        lines.push("CBR(" + skill.value + "," + martialArts.value + ") 【" + label + "&MA】" + (skill.isInitial ? "★" : ""));
+        lines.push("CBRB(" + skill.value + "," + martialArts.value + ") 【" + label + "&MA】" + (skill.isInitial ? "★" : ""));
         const damageExpression = damage.map(line => line.split("【")[0].trim()).find(expr => new RegExp("^1d" + die + "(?!\\d)", "i").test(expr));
         if (damageExpression) {
           const doubleDamage = damageExpression.replace(/^1d/i, "2d");
